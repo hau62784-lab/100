@@ -1,0 +1,50 @@
+name: Build AutoRoute Pro IPA
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, master]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: macos-15-intel
+    steps:
+      - uses: actions/checkout@v4
+      - name: Package clean source ZIP
+        run: |
+          mkdir -p source-dist
+          git archive --format=zip --prefix=AutoRoutePro/ --output=source-dist/AutoRoute-Pro-v1.0.0-build12-source.zip HEAD
+          unzip -t source-dist/AutoRoute-Pro-v1.0.0-build12-source.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AutoRoute-Pro-v1.0.0-build12-source
+          path: source-dist/*.zip
+          if-no-files-found: error
+      - name: Install XcodeGen
+        run: brew install xcodegen
+      - name: Test Swift core
+        run: |
+          swiftc -O Core/*.swift Tests/CoreTests.swift -o /tmp/route-tests
+          /tmp/route-tests
+      - name: Generate Xcode project
+        run: xcodegen generate
+      - name: Build iOS app (unsigned)
+        run: |
+          set -o pipefail
+          xcodebuild -project AutoRoutePro.xcodeproj -scheme AutoRoutePro -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build | tee build.log
+      - name: Package unsigned IPA
+        run: |
+          mkdir -p dist/Payload
+          cp -R build/Build/Products/Release-iphoneos/AutoRoutePro.app dist/Payload/
+          cd dist
+          zip -qry AutoRoute-Pro-v1.0.0-build12-unsigned.ipa Payload
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AutoRoute-Pro-v1.0.0-build12-unsigned
+          path: dist/*.ipa
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: xcode-build-log
+          path: build.log
+          if-no-files-found: ignore

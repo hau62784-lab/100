@@ -1,0 +1,2 @@
+PASS: parser, fee/COD, phones, dedup, merged stops, precedence, exhaustive oracle, 20-point Held-Karp (0.3752741813659668 sec)
+PASS: 22-point heuristic

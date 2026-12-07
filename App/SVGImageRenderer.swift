@@ -104,7 +104,7 @@ final class SVGImageRenderer: NSObject, WKNavigationDelegate {
             loadContinuation = continuation
             web.loadHTMLString(html, baseURL: nil)
             DispatchQueue.main.asyncAfter(deadline: .now() + 12) { [weak self] in
-                Task { @MainActor in self?.finishLoad(.timeout) }
+                Task { @MainActor in self?.finishLoad(RenderError.timeout) }
             }
         }
     }

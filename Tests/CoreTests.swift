@@ -50,6 +50,30 @@ import Foundation
     """
     let parsed=try OrderParser.parse(Data(json.utf8),account:"tk1"),o=parsed.orders
     check(o.count==3,"parse count");check(o[0].fee==52000 && o[1].fee==12000 && o[2].fee==13000,"fee rule");check(o[0].cod==100000 && o[0].distance==3.5 && o[0].externalCode=="EXT1","fields");check(o[0].drop.phones==["0000000001"],"phones")
+    // Food uses the original order code as the waybill; other categories retain their external code.
+    func waybill(_ category: Int?, _ ref: String?, _ orderCode: String?, _ external: String) throws -> String {
+        var delivery: [String: Any] = [
+            "delivery_order_id": 123,
+            "pickup_address_info": ["latitude": 10.8, "longitude": 106.7],
+            "dropoff_address_info": ["latitude": 10.9, "longitude": 106.8]
+        ]
+        var order: [String: Any] = ["external_order_code": external]
+        if let category = category { order["order_category"] = category }
+        if let ref = ref { delivery["ref_order_code"] = ref }
+        if let orderCode = orderCode { order["order_code"] = orderCode }
+        let root = ["data": ["orders": [["delivery_orders": [["delivery_order": delivery, "order": order]]]]]]
+        let result = try OrderParser.parse(JSONSerialization.data(withJSONObject: root), account: "tk1")
+        return result.orders.first?.externalCode ?? ""
+    }
+    let foodWaybill = try waybill(0, "08126-696384454", "08126-696384454", "")
+    let fallbackWaybill = try waybill(0, nil, "08126-696384454", "")
+    let nonFoodWaybill = try waybill(1, "FOODLIKE", "ORDER", "EXT1")
+    let unknownWaybill = try waybill(nil, "ORDER", "ORDER", "")
+    check(foodWaybill == "08126-696384454", "food waybill from ref")
+    check(fallbackWaybill == "08126-696384454", "food waybill fallback")
+    check(nonFoodWaybill == "EXT1", "non-food external code")
+    check(unknownWaybill.isEmpty, "unknown category unchanged")
+    print("PASS: Food waybill mapping")
     let old="""
     {"orders":[{"delivery_order":{"delivery_order_id":5,"shipping_fee":100,"pickup_address_info":{"latitude":10,"longitude":106},"dropoff_address_info":{"latitude":11,"longitude":106},"complete_time":5},"orders":[{"cod_amount":40}]}]}
     """

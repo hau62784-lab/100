@@ -134,7 +134,7 @@ struct OrderCard: View {
     private var header: some View {
         VStack(alignment: .leading, spacing: 7) {
             HStack {
-                Text(order.code).font(.subheadline.weight(.semibold)).textSelection(.enabled)
+                Text(!order.externalCode.isEmpty && order.externalCode == order.code ? "Mã vận đơn: " + order.code : order.code).font(.subheadline.weight(.semibold)).textSelection(.enabled)
                 Spacer()
                 Text(order.account.uppercased()).font(.caption.weight(.semibold)).foregroundColor(.secondary)
             }

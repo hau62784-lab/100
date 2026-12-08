@@ -64,7 +64,12 @@ enum OrderParser {
                 guard let p = place(d["pickup_address_info"] as? J ?? [:],"Điểm lấy hàng"), let q = place(d["dropoff_address_info"] as? J ?? [:],"Điểm giao hàng") else { skipped += 1; continue }
                 let id = str(d["delivery_order_id"]) ?? str(nested["order_id"]) ?? "local-\(account)-\(out.count)"
                 let code = str(d["ref_order_code"]) ?? str(d["delivery_order_code"]) ?? str(nested["order_code"]) ?? "Đơn \(id)"
-                let ext = str(nested["external_order_code"]) ?? str(nested["external_delivery_order_code"]) ?? ""
+                let existingExternal = str(nested["external_order_code"]) ?? str(nested["external_delivery_order_code"]) ?? ""
+                let category = num(nested["order_category"]) ?? num(d["ref_order_category"])
+                let foodCode = [str(d["ref_order_code"]), str(nested["order_code"])]
+                    .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
+                    .first { !$0.isEmpty }
+                let ext = category == 0 ? (foodCode ?? existingExternal) : existingExternal
                 let fee = entries.count > 1 ? (num(d["shipping_fee"]) ?? 0) : (num(group["total_earnings_amount"]) ?? num(d["shipping_fee"]) ?? 0)
                 let note = str(d["delivery_note"]) ?? ""
                 let dist = num(d["delivery_distance"]).flatMap { $0 >= 0 ? $0 / 1000 : nil }

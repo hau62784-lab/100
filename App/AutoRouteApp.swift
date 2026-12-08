@@ -60,6 +60,52 @@ struct AccountBar:View{
     }}
 }
 struct RefreshButton:View{@EnvironmentObject var store:Store;var body:some View{Button{Task{await store.refresh()}}label:{Image(systemName:"arrow.clockwise")}.disabled(store.busy).accessibilityLabel("Đồng bộ")}}
+struct CoordinateCopyButton: View {
+    let point: Point
+    let color: Color
+    let role: String
+    var showsTitle = false
+    @State private var copied = false
+    @State private var feedbackID = UUID()
+
+    var body: some View {
+        Button {
+            guard point.valid else { return }
+            UIPasteboard.general.string = "\(point.lat),\(point.lon)"
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            let id = UUID()
+            feedbackID = id
+            withAnimation(.easeInOut(duration: 0.15)) { copied = true }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+                guard feedbackID == id else { return }
+                withAnimation(.easeInOut(duration: 0.15)) { copied = false }
+            }
+        } label: {
+            HStack(spacing: 5) {
+                Image(systemName: copied ? "checkmark" : "doc.on.doc")
+                    .font(.system(size: 16, weight: .semibold))
+                if showsTitle {
+                    Text(copied ? "Đã copy" : "Copy")
+                        .font(.caption.weight(.semibold))
+                }
+            }
+            .foregroundColor(copied ? moneyGreen : color)
+            .padding(.horizontal, showsTitle ? 10 : 0)
+            .frame(minWidth: 44, minHeight: 44)
+            .background((copied ? moneyGreen : color).opacity(0.12), in: RoundedRectangle(cornerRadius: 11))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(!point.valid)
+        .opacity(point.valid ? 1 : 0.4)
+        .accessibilityLabel(copied ? "Đã sao chép tọa độ \(role)" : "Sao chép tọa độ \(role)")
+        .onChange(of: point) { _ in
+            feedbackID = UUID()
+            copied = false
+        }
+    }
+}
+
 struct OrderCard: View {
     let order: Order
     let onRoute: () -> Void
@@ -163,7 +209,7 @@ struct OrderCard: View {
     }
     private func phoneLabel(_ p: String) -> String { phoneRole(p) + " · " + p }
     private func place(_ p: Place, pick: Bool) -> some View {
-        HStack(alignment: .top, spacing: 12) {
+        HStack(alignment: .top, spacing: 9) {
             Text(pick ? "1" : "2").font(.subheadline.bold()).foregroundColor(.white)
                 .frame(width: 30, height: 30).background(pick ? accent : mint, in: Circle())
             VStack(alignment: .leading, spacing: 4) {
@@ -171,6 +217,10 @@ struct OrderCard: View {
                 Text(p.address).font(.subheadline).foregroundColor(.secondary)
                     .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .layoutPriority(1)
+            CoordinateCopyButton(point: p.point, color: pick ? accent : mint,
+                                 role: pick ? "điểm lấy" : "điểm giao")
         }
     }
 }
@@ -295,8 +345,111 @@ func routeText(_ r: RouteResult) -> String {
     }
     return lines.joined(separator: "\n")
 }
-struct StopDetail:View{let leg:Leg;let onImage:(String)->Void;@Environment(\.dismiss)var dismiss;@Environment(\.openURL)var openURL
-    var body:some View{List{ForEach(Array(leg.stop.items.enumerated()),id:\.offset){_,i in Section(i.pickup ? "Điểm lấy":"Điểm giao"){Text(i.place.name);Text(i.place.address).textSelection(.enabled);Text("Mã vận đơn: " + (i.order.externalCode.isEmpty ? "Chưa có" : i.order.externalCode)).textSelection(.enabled);ForEach(i.place.phones,id:\.self){p in HStack{Text(p).textSelection(.enabled);Spacer();Button{let digits=p.filter{$0.isNumber || $0=="+"};if let u=URL(string:"tel:"+digits){openURL(u)}}label:{Image(systemName:"phone")}.buttonStyle(.borderless);Button{dismiss();DispatchQueue.main.asyncAfter(deadline:.now()+0.35){onImage(p)}}label:{Image(systemName:"photo")}.buttonStyle(.borderless)}}}};Button("Google Maps · Xe máy"){NavigationLinks.google([leg.stop.point],fromGPS:true)}}.navigationTitle("Điểm \(leg.id+1)").toolbar{ToolbarItem(placement:.cancellationAction){Button("Đóng"){dismiss()}}}}}
+struct StopDetail: View {
+    let leg: Leg
+    let onImage: (String) -> Void
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.openURL) private var openURL
+
+    var body: some View {
+        ScrollView {
+            LazyVStack(spacing: 10) {
+                ForEach(Array(leg.stop.items.enumerated()), id: \.offset) { _, item in
+                    let place = item.place
+                    let color = item.pickup ? accent : mint
+                    let role = item.pickup ? "Điểm lấy" : "Điểm giao"
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack(alignment: .top, spacing: 9) {
+                            Image(systemName: item.pickup ? "shippingbox.fill" : "mappin")
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundColor(.white)
+                                .frame(width: 30, height: 30)
+                                .background(color, in: Circle())
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(role + " · " + item.order.account.uppercased())
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundColor(color)
+                                Text(place.name).font(.headline)
+                                    .fixedSize(horizontal: false, vertical: true)
+                                Text(place.address).font(.subheadline)
+                                    .foregroundColor(.secondary)
+                                    .fixedSize(horizontal: false, vertical: true)
+                                    .textSelection(.enabled)
+                                Text("Mã vận đơn: " + (item.order.externalCode.isEmpty ? "Chưa có" : item.order.externalCode))
+                                    .font(.subheadline)
+                                    .foregroundColor(.secondary)
+                                    .fixedSize(horizontal: false, vertical: true)
+                                    .textSelection(.enabled)
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                        HStack(spacing: 8) {
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text("Tọa độ").font(.caption).foregroundColor(.secondary)
+                                Text(place.point.valid ? "\(place.point.lat), \(place.point.lon)" : "Chưa có tọa độ")
+                                    .font(.caption.monospacedDigit())
+                                    .foregroundColor(.primary)
+                                    .fixedSize(horizontal: false, vertical: true)
+                                    .textSelection(.enabled)
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            CoordinateCopyButton(point: place.point, color: color, role: role.lowercased(), showsTitle: true)
+                        }
+                        .padding(.leading, 39)
+                        if !place.phones.isEmpty {
+                            Divider()
+                            ForEach(place.phones, id: \.self) { phone in
+                                HStack(spacing: 8) {
+                                    Text(phone).font(.subheadline.weight(.medium))
+                                        .textSelection(.enabled)
+                                    Spacer(minLength: 4)
+                                    Button {
+                                        let digits = phone.filter { $0.isNumber || $0 == "+" }
+                                        if !digits.isEmpty, let url = URL(string: "tel:" + digits) { openURL(url) }
+                                    } label: {
+                                        Image(systemName: "phone.fill")
+                                            .foregroundColor(mint)
+                                            .frame(width: 44, height: 44)
+                                            .background(mint.opacity(0.12), in: RoundedRectangle(cornerRadius: 11))
+                                    }
+                                    .buttonStyle(.plain)
+                                    .accessibilityLabel("Gọi điện")
+                                    Button {
+                                        dismiss()
+                                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { onImage(phone) }
+                                    } label: {
+                                        Image(systemName: "photo")
+                                            .foregroundColor(accent)
+                                            .frame(width: 44, height: 44)
+                                            .background(accent.opacity(0.12), in: RoundedRectangle(cornerRadius: 11))
+                                    }
+                                    .buttonStyle(.plain)
+                                    .accessibilityLabel("Xem ảnh")
+                                }
+                            }
+                        }
+                    }
+                    .panel()
+                }
+                Button {
+                    NavigationLinks.google([leg.stop.point], fromGPS: true)
+                } label: {
+                    Label("Google Maps · Xe máy", systemImage: "location.fill")
+                }
+                .buttonStyle(LargeActionStyle(color: mint))
+            }
+            .padding()
+        }
+        .modifier(Background())
+        .navigationTitle("Điểm \(leg.id + 1)")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .cancellationAction) {
+                Button("Đóng") { dismiss() }
+            }
+        }
+    }
+}
 struct NavigationSheet: View {
     let route: RouteResult?
     @Environment(\.dismiss) private var dismiss
